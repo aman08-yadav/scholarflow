@@ -7,9 +7,13 @@ jobs:
   restore-test:
     runs-on: ubuntu-latest
     steps:
-      - name: Install PostgreSQL client & boto3
+      - name: Install PostgreSQL 17 client & boto3
         run: |
-          sudo apt-get update && sudo apt-get install -y postgresql-client openssl
+          sudo apt-get update && sudo apt-get install -y curl ca-certificates gnupg lsb-release openssl
+          sudo install -d /usr/share/postgresql-common/pgdg
+          sudo curl -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc --fail https://www.postgresql.org/media/keys/ACCC4CF8.asc
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list
+          sudo apt-get update && sudo apt-get install -y postgresql-client-17
           pip install boto3
 
       - name: Download Latest Encrypted Backup, Decrypt, and Restore to Neon Staging
@@ -39,6 +43,7 @@ jobs:
           s3.download_file(os.environ["S3_BUCKET_NAME"], latest, "latest.dump.enc")
           PY
           openssl enc -d -aes-256-cbc -pbkdf2 -in latest.dump.enc -out restored.dump -pass env:BACKUP_ENCRYPTION_KEY
-          pg_restore --clean --if-exists --no-owner -d "$NEON_STAGING_URL" restored.dump || true
-          psql "$NEON_STAGING_URL" -c "SELECT count(*) AS users_restored FROM users;"
-          psql "$NEON_STAGING_URL" -c "SELECT count(*) AS schemes_restored FROM scholarship_schemes;"
+          psql "$NEON_STAGING_URL" -v ON_ERROR_STOP=1 -c "DROP SCHEMA public CASCADE; CREATE SCHEMA public;"
+          pg_restore --no-owner --no-acl -d "$NEON_STAGING_URL" restored.dump
+          psql "$NEON_STAGING_URL" -v ON_ERROR_STOP=1 -c "SELECT count(*) AS users_restored FROM users;"
+          psql "$NEON_STAGING_URL" -v ON_ERROR_STOP=1 -c "SELECT count(*) AS schemes_restored FROM scholarship_schemes;"
