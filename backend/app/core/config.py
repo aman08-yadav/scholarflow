@@ -78,7 +78,7 @@ class Settings(BaseSettings):
     daily_upload_limit: int = Field(default=15, description="Max uploads per user per day")
     user_storage_quota_bytes: int = Field(default=50 * 1024 * 1024, description="50 MB per user")
     retention_days: int = Field(default=30, description="Auto-delete documents after N days")
-    ocr_job_timeout_seconds: int = Field(default=60, description="Per-job OCR timeout")
+    ocr_job_timeout_seconds: int = Field(default=120, description="Per-job OCR timeout")
     allowed_mime_types: list[str] = Field(
         default=[
             "application/pdf",

@@ -145,8 +145,8 @@ def _run_ocr_sync(document_id_str: str) -> dict:
             loop = asyncio.new_event_loop()
             try:
                 for page_idx in range(1, total_pages + 1):
-                    # Render one page at a time to cap RAM usage
-                    imgs = convert_from_bytes(file_bytes, dpi=200, first_page=page_idx, last_page=page_idx)
+                    # Render one page at a time at 150 DPI to stay fast & light on 0.1 CPU / 512MB RAM
+                    imgs = convert_from_bytes(file_bytes, dpi=150, first_page=page_idx, last_page=page_idx)
                     if not imgs:
                         continue
                     buf = io.BytesIO()

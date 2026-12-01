@@ -101,15 +101,21 @@ class ImagePreprocessor:
         else:
             gray = result
 
+        # Cap width at 1400px for fast OCR on 0.1 CPU free-tier hosts
+        h, w = gray.shape[:2]
+        if w > 1400:
+            scale = 1400.0 / w
+            gray = cv2.resize(gray, (1400, int(h * scale)), interpolation=cv2.INTER_AREA)
+
         if denoise:
-            gray = cv2.fastNlMeansDenoising(gray, None, h=10, templateWindowSize=7, searchWindowSize=21)
+            gray = cv2.medianBlur(gray, 3)
 
         if deskew:
             gray = ImagePreprocessor._deskew(gray)
 
         if binarize:
             gray = cv2.adaptiveThreshold(
-                gray, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C, cv2.THRESH_BINARY, 11, 2
+                gray, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C, cv2.THRESH_BINARY, 15, 4
             )
 
         return gray
