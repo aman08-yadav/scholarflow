@@ -16,7 +16,7 @@ cryptography==44.0.0
 httpx==0.28.1
 pillow==11.0.0
 pytesseract==0.3.13
-opencv-python-headless==4.10.0.84
+opencv-python-headless==5.1.0.95
 pdf2image==1.17.0
 python-magic==0.4.27
 structlog==24.4.0
