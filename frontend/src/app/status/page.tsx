@@ -39,6 +39,12 @@ export default function StatusPage() {
         </button>
       </div>
       <h1 className="text-2xl font-bold text-slate-900">ScholarFlow Public System Status</h1>
+      <p className="text-xs text-slate-600">
+        External 24/7 UptimeRobot Public Status Page:{" "}
+        <a href="https://stats.uptimerobot.com/S1C13JotWo" target="_blank" rel="noreferrer" className="font-semibold text-blue-700 hover:underline">
+          https://stats.uptimerobot.com/S1C13JotWo
+        </a>
+      </p>
       {error && <div className="rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">{error}</div>}
       {data && (
         <section className="space-y-4 rounded-xl border border-slate-200 bg-white p-6 shadow-sm">

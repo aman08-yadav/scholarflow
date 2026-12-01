@@ -1,0 +1,55 @@
+name: Daily Encrypted PostgreSQL Backup
+
+on:
+  schedule:
+    - cron: "0 2 * * *"
+  workflow_dispatch:
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Install Postgres client & AWS CLI
+        run: |
+          sudo apt-get update && sudo apt-get install -y postgresql-client openssl
+          pip install awscli boto3
+
+      - name: Dump, Encrypt, and Upload Backup to Supabase S3
+        env:
+          NEON_DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
+          BACKUP_ENCRYPTION_KEY: ${{ secrets.BACKUP_ENCRYPTION_KEY }}
+          S3_ENDPOINT_URL: ${{ secrets.S3_ENDPOINT_URL }}
+          S3_ACCESS_KEY_ID: ${{ secrets.S3_ACCESS_KEY_ID }}
+          S3_SECRET_ACCESS_KEY: ${{ secrets.S3_SECRET_ACCESS_KEY }}
+          S3_BUCKET_NAME: ${{ secrets.S3_BUCKET_NAME }}
+          S3_REGION: ${{ secrets.S3_REGION }}
+        run: |
+          TS=$(date -u +%Y%m%dT%H%M%SZ)
+          pg_dump "$NEON_DATABASE_URL" --format=custom --no-owner --no-acl -f backup.dump
+          openssl enc -aes-256-cbc -salt -pbkdf2 -in backup.dump -out "backup-${TS}.dump.enc" -pass env:BACKUP_ENCRYPTION_KEY
+          python3 - << 'PY'
+          import os, boto3
+          from botocore.config import Config
+          s3 = boto3.client(
+              "s3",
+              endpoint_url=os.environ["S3_ENDPOINT_URL"],
+              aws_access_key_id=os.environ["S3_ACCESS_KEY_ID"],
+              aws_secret_access_key=os.environ["S3_SECRET_ACCESS_KEY"],
+              region_name=os.environ["S3_REGION"],
+              config=Config(signature_version="s3v4"),
+          )
+          fname = [f for f in os.listdir(".") if f.endswith(".dump.enc")][0]
+          s3.upload_file(fname, os.environ["S3_BUCKET_NAME"], f"backups/{fname}")
+          print("Uploaded encrypted backup:", fname)
+          PY
+
+      - name: Alert via Brevo on Failure
+        if: failure()
+        env:
+          BREVO_API_KEY: ${{ secrets.BREVO_API_KEY }}
+          ALERT_EMAIL: ${{ secrets.ALERT_EMAIL }}
+        run: |
+          curl -fsSL -X POST https://api.brevo.com/v3/smtp/email \
+            -H "api-key: $BREVO_API_KEY" \
+            -H "Content-Type: application/json" \
+            -d "{\"sender\":{\"name\":\"ScholarFlow Ops\",\"email\":\"$ALERT_EMAIL\"},\"to\":[{\"email\":\"$ALERT_EMAIL\"}],\"subject\":\"[ALERT] ScholarFlow Daily DB Backup Failed\",\"textContent\":\"The scheduled daily encrypted pg_dump workflow failed. Check GitHub Actions immediately.\"}"
