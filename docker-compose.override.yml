@@ -1,0 +1,64 @@
+# ============================================================
+# ScholarFlow — Docker Compose Dev Overrides
+# Automatically merged with docker-compose.yml by Docker Compose
+# ============================================================
+
+services:
+  backend:
+    build:
+      target: runtime
+    volumes:
+      - ./backend:/app
+      - /app/__pycache__
+    command: >
+      uvicorn app.main:app
+      --host 0.0.0.0
+      --port 8000
+      --reload
+      --reload-dir /app/app
+      --log-level debug
+    ports:
+      - "8000:8000"
+      - "5678:5678"   # debugpy remote debugger
+    environment:
+      DEBUG: "true"
+      ENVIRONMENT: development
+      LOG_LEVEL: debug
+
+  celery-worker:
+    volumes:
+      - ./backend:/app
+      - /app/__pycache__
+    environment:
+      DEBUG: "true"
+      LOG_LEVEL: debug
+
+  celery-beat:
+    volumes:
+      - ./backend:/app
+      - /app/__pycache__
+    environment:
+      DEBUG: "true"
+
+  flower:
+    volumes:
+      - ./backend:/app
+      - /app/__pycache__
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      target: deps
+    volumes:
+      - ./frontend:/app
+      - /app/node_modules
+      - /app/.next
+    command: npm run dev
+    ports:
+      - "3000:3000"
+      - "9229:9229"   # Node.js inspector / debugger
+    environment:
+      NODE_ENV: development
+      NEXT_PUBLIC_API_URL: http://localhost:8000
+      WATCHPACK_POLLING: "true"

@@ -1,0 +1,13 @@
+services:
+  - type: web
+    name: scholarflow-api
+    runtime: docker
+    dockerfilePath: ./backend/Dockerfile.render
+    dockerContext: ./backend
+    plan: free
+    healthCheckPath: /api/v1/health
+    envVars:
+      - key: ENVIRONMENT
+        value: production
+      - key: RUN_IN_CONTAINER_WORKER
+        value: "true"
