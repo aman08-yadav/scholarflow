@@ -1,4 +1,5 @@
-"""Tasks package."""
-from app.tasks.celery_app import celery_app
+"""Tasks package — PostgreSQL SKIP LOCKED job queue & worker."""
 
-__all__ = ["celery_app"]
+from app.tasks.pg_worker import enqueue_document_ocr_job, run_pg_worker_loop
+
+__all__ = ["enqueue_document_ocr_job", "run_pg_worker_loop"]
