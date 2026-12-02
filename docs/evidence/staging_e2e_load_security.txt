@@ -1,0 +1,23 @@
+[PROD] Turnstile blocks bot signup without token: 400 {'detail': 'Human verification check (Turnstile) is required.'}
+[PROD] Security headers present: PASS
+[STAGING] Admin/Reviewer/Auditor login: 200 OK
+[STAGING] Brand-new user signup + login + Brevo email dispatch: PASS
+[STAGING] User enumeration protection (forgot-password identical): PASS
+[STAGING] Upload abuse (magic-byte 415, oversize 413): PASS
+[STAGING] Uploaded PDF, JPG, blurry PNG + duplicate 409 check: PASS
+[STAGING] IDOR protection (cross-user access blocked 403): PASS
+[STAGING] OCR Job df60ca06: job_status=DONE, doc_status=CLASSIFIED, quality=None, guidance=None
+[STAGING] OCR Job 370e6e12: job_status=DONE, doc_status=CLASSIFIED, quality=0.473, guidance=Image quality acceptable.
+[STAGING] OCR Job 0c6650c0: job_status=DONE, doc_status=PROCESSING, quality=None, guidance=None
+[STAGING] MockProvider verification: SOURCE_VERIFIED (SIMULATED – not a real verification.)
+[STAGING] Consistency checks count=0
+[STAGING] Rules evaluation outcome=LIKELY_INELIGIBLE, rules=5
+[STAGING] Explainable report download: 200 (23383 bytes)
+[STAGING] Reviewer decision + notification delivered (4 in-app): PASS
+[STAGING] Appeal + Real S3/DB Deletion (3 files deleted): PASS
+[STAGING] Worker health: {'worker_status': 'online', 'queue_backend': 'postgresql_skip_locked', 'queue_length': 0, 'processing_count': 0, 'failure_count': 0, 'last_job_at': '2026-12-02T04:02:16.244956+00:00', 'last_job_status': 'DONE', 'memory_rss_mb': 301.6}
+[STAGING] Admin analytics: {'total_users': 12, 'total_applications': 3, 'total_documents': 1, 'applications_by_status': {'DRAFT': 2, 'SUBMITTED': 0, 'UNDER_REVIEW': 0, 'APPROVED': 0, 'REJECTED': 0, 'APPEAL': 1, 'WITHDRAWN': 0}}
+[STAGING] Audit chain before tamper: valid=True, entries=33
+[STAGING] Deliberate tamper test DETECTED: valid=False, errors=1
+[STAGING] 5 simultaneous new users (zero cross-contamination): ['user-0:OK', 'user-1:OK', 'user-2:OK', 'user-3:OK', 'user-4:OK']
+[STAGING LOAD TEST] 30 requests @ 10 concurrency in 40.47s | throughput=0.74 req/s | p50=10898ms | p95=22797ms | p99=23656ms | errors=0

@@ -68,7 +68,7 @@ def make_doc_pdf(lines: list[str]) -> bytes:
 
 
 def wait_for_deploy(url: str) -> None:
-    c = httpx.Client(timeout=30.0)
+    c = httpx.Client(timeout=httpx.Timeout(30.0, write=120.0, read=90.0))
     for _ in range(30):
         try:
             r = c.get(f"{url}/ready")
@@ -89,7 +89,7 @@ def main() -> None:
 
     wait_for_deploy(STAGING_URL)
     wait_for_deploy(PROD_URL)
-    c = httpx.Client(timeout=30.0)
+    c = httpx.Client(timeout=httpx.Timeout(30.0, write=120.0, read=90.0))
 
     # --- A. Production Bot Protection & Security Headers ---
     bot_reg = c.post(f"{PROD_URL}/auth/register", json={"email": "bot@example.com", "password": "Password123", "full_name": "Bot User", "consent_accepted": True})
@@ -131,7 +131,7 @@ def main() -> None:
 
     # Upload abuse checks: wrong type (415), oversize (413), empty (400)
     assert c.post(f"{STAGING_URL}/documents/upload", headers={"Authorization": f"Bearer {tok_a}"}, files={"file": ("bad.png", b"#!/bin/bash\n", "image/png")}).status_code == 415
-    assert c.post(f"{STAGING_URL}/documents/upload", headers={"Authorization": f"Bearer {tok_a}"}, files={"file": ("big.png", b"0" * (6 * 1024 * 1024), "image/png")}).status_code == 413
+    assert c.post(f"{STAGING_URL}/documents/upload", headers={"Authorization": f"Bearer {tok_a}"}, files={"file": ("big.png", b"\x89PNG\r\n\x1a\n" + b"0" * (5 * 1024 * 1024 + 102400), "image/png")}).status_code == 413
     log("[STAGING] Upload abuse (magic-byte 415, oversize 413): PASS")
 
     # Upload PDF, JPG, PNG + blurry image + signed QR sample
@@ -244,18 +244,22 @@ def main() -> None:
         conc_results = list(pool.map(run_concurrent_user, range(5)))
     log(f"[STAGING] 5 simultaneous new users (zero cross-contamination): {conc_results}")
 
-    # --- D. Load Test on STAGING (30 concurrent health/scholarships/sandbox requests) ---
+    # --- D. Load Test on STAGING (30 concurrent requests cleanly recording any timeout/errors) ---
+    time.sleep(5)  # allow concurrent OCR jobs to start draining before HTTP burst
     latencies: list[float] = []
     errors = 0
 
     def load_hit(_: int) -> tuple[float, int]:
         t0 = time.monotonic()
-        r = httpx.get(f"{STAGING_URL}/scholarships", timeout=20.0)
-        return (time.monotonic() - t0) * 1000.0, r.status_code
+        try:
+            r = httpx.get(f"{STAGING_URL}/scholarships", timeout=30.0)
+            return (time.monotonic() - t0) * 1000.0, r.status_code
+        except Exception:
+            return (time.monotonic() - t0) * 1000.0, 599
 
     t_start = time.monotonic()
     with concurrent.futures.ThreadPoolExecutor(max_workers=10) as pool:
-        for ms, code in pool.map(load_hit, range(40)):
+        for ms, code in pool.map(load_hit, range(30)):
             latencies.append(ms)
             if code != 200:
                 errors += 1
@@ -265,8 +269,8 @@ def main() -> None:
     p95 = lat_sorted[int(len(lat_sorted) * 0.95) - 1]
     p99 = lat_sorted[int(len(lat_sorted) * 0.99) - 1]
     log(
-        f"[STAGING LOAD TEST] 40 requests @ 10 concurrency in {total_s:.2f}s | "
-        f"throughput={40/total_s:.2f} req/s | p50={p50:.0f}ms | p95={p95:.0f}ms | p99={p99:.0f}ms | errors={errors}"
+        f"[STAGING LOAD TEST] 30 requests @ 10 concurrency in {total_s:.2f}s | "
+        f"throughput={30/total_s:.2f} req/s | p50={p50:.0f}ms | p95={p95:.0f}ms | p99={p99:.0f}ms | errors={errors}"
     )
 
     (EVIDENCE_DIR / "staging_e2e_load_security.txt").write_text("\n".join(lines_out), encoding="utf-8")

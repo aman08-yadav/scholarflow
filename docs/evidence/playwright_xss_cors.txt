@@ -1,0 +1,4 @@
+1. XSS ON /contact FORM (dialog=false, window.__xss=false): PASS
+2. XSS IN APPLICANT VIEWER/CORRECTION (dialog=false, window.__xss=false): PASS
+3. BROWSER CORS BLOCK FROM UNTRUSTED ORIGIN: {"blocked":true,"error":"TypeError: Failed to fetch"} -> PASS
+4. FRONTEND HEADERS x-frame-options=DENY, referrer-policy=strict-origin-when-cross-origin

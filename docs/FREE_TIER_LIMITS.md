@@ -18,7 +18,7 @@
 | **Rejected: Koyeb Free** | **Koyeb Starter/Free** | **Yes** | 512 MB RAM, 0.1 vCPU, but requires credit card with **$29 pre-authorization hold** | Violates Rule 0.3 (zero card) | https://www.koyeb.com/pricing |
 | **Previous Host (Temp)** | **Railway Trial → Free** | No | Trial: $5 one-time credit or 30 days. Post-trial Free: $1/mo credit, 3 services max, 0.5 GB RAM/service, 0.5 GB volume, sleeps after 5–10 min idle | Deployments stop when $5 trial ends unless moved to Render + Neon + Supabase | https://railway.com/pricing |
 
-## Why We Rejected Alternatives
-- **Cloudflare R2:** Demanded a credit/debit card on file even for the $0 free tier (violates Rule 0.3). Replaced with **Supabase Storage Free** (no card required).
-- **Render Free Web Service:** 512 MB RAM and 0.1 CPU (too tight for OpenCV + Tesseract + Poppler PDF processing under concurrent uploads), and Render Free Postgres expires after 30 days. Replaced with **Hugging Face Spaces Docker (16 GB RAM)** + **Neon Free Postgres (permanent)**.
-- **Railway:** $5 trial expires after 30 days/exhaustion, and post-trial Free plan caps at 0.5 GB RAM and 3 services (cannot fit backend + worker + Postgres + Redis + MinIO). Keeping Railway only temporarily during migration and moving permanently to HF Spaces + Neon + Supabase.
+## Why Alternatives Were Rejected (Summary — see `docs/DECISIONS.md` D011)
+- **Cloudflare R2 & Koyeb Free:** Both demanded a credit/debit card on file even for $0 free plans (violating the zero-card rule). Replaced with **Supabase Storage Free** and **Render Free Web Service** (neither requires a card).
+- **Hugging Face Spaces Docker:** API returned `402 Payment Required` requiring a paid PRO subscription for new Docker Spaces.
+- **Railway:** $5 trial expires after 30 days/exhaustion, and post-trial Free plan caps at 0.5 GB RAM and 3 services. Replaced permanently with **Render Free + Neon Free + Supabase Storage Free**.

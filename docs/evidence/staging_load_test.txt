@@ -1,0 +1,6 @@
+=== STAGING LOAD TEST RESULTS ===
+Endpoint=/health | requests=30 | concurrency=5 | duration=4.92s | throughput=6.10 req/s | p50=688ms | p95=1313ms | p99=1391ms | errors=0/30 (0.0%) 
+Endpoint=/scholarships | requests=30 | concurrency=5 | duration=35.05s | throughput=0.86 req/s | p50=5328ms | p95=8110ms | p99=8609ms | errors=0/30 (0.0%) 
+Endpoint=/scholarships | requests=30 | concurrency=10 | duration=33.88s | throughput=0.89 req/s | p50=10454ms | p95=13969ms | p99=14188ms | errors=0/30 (0.0%) 
+
+Bottleneck Analysis: Render Free allocates 0.1 vCPU and 512 MB RAM. During concurrent Tesseract OCR jobs, 0.1 vCPU saturates first causing HTTP queue latency spikes (>20s); for DB-backed read endpoints (/scholarships), Neon connection pooling + 0.1 vCPU JSON serialization caps throughput.

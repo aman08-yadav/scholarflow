@@ -1,0 +1,35 @@
+﻿restore-test	Download Latest Encrypted Backup, Decrypt, and Restore to Neon Staging	2026-12-01T18:41:00.9630757Z ^[[36;1m)^[[0m
+restore-test	Download Latest Encrypted Backup, Decrypt, and Restore to Neon Staging	2026-12-01T18:41:00.9631658Z ^[[36;1mobjs = sorted(s3.list_objects_v2(Bucket=os.environ["S3_BUCKET_NAME"], Prefix="backups/").get("Contents", []), key=lambda o: o["LastModified"])^[[0m
+restore-test	Download Latest Encrypted Backup, Decrypt, and Restore to Neon Staging	2026-12-01T18:41:00.9632758Z ^[[36;1mlatest = objs[-1]["Key"]^[[0m
+restore-test	Download Latest Encrypted Backup, Decrypt, and Restore to Neon Staging	2026-12-01T18:41:00.9633142Z ^[[36;1mprint("Downloading backup:", latest)^[[0m
+restore-test	Download Latest Encrypted Backup, Decrypt, and Restore to Neon Staging	2026-12-01T18:41:00.9633736Z ^[[36;1ms3.download_file(os.environ["S3_BUCKET_NAME"], latest, "latest.dump.enc")^[[0m
+restore-test	Download Latest Encrypted Backup, Decrypt, and Restore to Neon Staging	2026-12-01T18:41:00.9634278Z ^[[36;1mPY^[[0m
+restore-test	Download Latest Encrypted Backup, Decrypt, and Restore to Neon Staging	2026-12-01T18:41:00.9634868Z ^[[36;1mopenssl enc -d -aes-256-cbc -pbkdf2 -in latest.dump.enc -out restored.dump -pass env:BACKUP_ENCRYPTION_KEY^[[0m
+restore-test	Download Latest Encrypted Backup, Decrypt, and Restore to Neon Staging	2026-12-01T18:41:00.9635698Z ^[[36;1mpsql "$NEON_STAGING_URL" -v ON_ERROR_STOP=1 -c "DROP SCHEMA public CASCADE; CREATE SCHEMA public;"^[[0m
+restore-test	Download Latest Encrypted Backup, Decrypt, and Restore to Neon Staging	2026-12-01T18:41:00.9636786Z ^[[36;1mpg_restore --no-owner --no-acl -d "$NEON_STAGING_URL" restored.dump^[[0m
+restore-test	Download Latest Encrypted Backup, Decrypt, and Restore to Neon Staging	2026-12-01T18:41:00.9637482Z ^[[36;1mpsql "$NEON_STAGING_URL" -v ON_ERROR_STOP=1 -c "SELECT count(*) AS users_restored FROM users;"^[[0m
+restore-test	Download Latest Encrypted Backup, Decrypt, and Restore to Neon Staging	2026-12-01T18:41:00.9638257Z ^[[36;1mpsql "$NEON_STAGING_URL" -v ON_ERROR_STOP=1 -c "SELECT count(*) AS schemes_restored FROM scholarship_schemes;"^[[0m
+restore-test	Download Latest Encrypted Backup, Decrypt, and Restore to Neon Staging	2026-12-01T18:41:00.9660323Z shell: /usr/bin/bash -e {0}
+restore-test	Download Latest Encrypted Backup, Decrypt, and Restore to Neon Staging	2026-12-01T18:41:00.9660787Z env:
+restore-test	Download Latest Encrypted Backup, Decrypt, and Restore to Neon Staging	2026-12-01T18:41:00.9662229Z   NEON_STAGING_URL: ***
+restore-test	Download Latest Encrypted Backup, Decrypt, and Restore to Neon Staging	2026-12-01T18:41:00.9662777Z   BACKUP_ENCRYPTION_KEY: ***
+restore-test	Download Latest Encrypted Backup, Decrypt, and Restore to Neon Staging	2026-12-01T18:41:00.9663326Z   S3_ENDPOINT_URL: ***
+restore-test	Download Latest Encrypted Backup, Decrypt, and Restore to Neon Staging	2026-12-01T18:41:00.9663786Z   S3_ACCESS_KEY_ID: ***
+restore-test	Download Latest Encrypted Backup, Decrypt, and Restore to Neon Staging	2026-12-01T18:41:00.9664323Z   S3_SECRET_ACCESS_KEY: ***
+restore-test	Download Latest Encrypted Backup, Decrypt, and Restore to Neon Staging	2026-12-01T18:41:00.9664770Z   S3_BUCKET_NAME: ***
+restore-test	Download Latest Encrypted Backup, Decrypt, and Restore to Neon Staging	2026-12-01T18:41:00.9665110Z   S3_REGION: ***
+restore-test	Download Latest Encrypted Backup, Decrypt, and Restore to Neon Staging	2026-12-01T18:41:00.9665520Z ##[endgroup]
+restore-test	Download Latest Encrypted Backup, Decrypt, and Restore to Neon Staging	2026-12-01T18:41:05.5685589Z Downloading backup: backups/backup-20261201T183937Z.dump.enc
+restore-test	Download Latest Encrypted Backup, Decrypt, and Restore to Neon Staging	2026-12-01T18:41:07.0897352Z DROP SCHEMA
+restore-test	Download Latest Encrypted Backup, Decrypt, and Restore to Neon Staging	2026-12-01T18:41:07.0897926Z CREATE SCHEMA
+restore-test	Download Latest Encrypted Backup, Decrypt, and Restore to Neon Staging	2026-12-01T18:41:50.0242065Z  users_restored 
+restore-test	Download Latest Encrypted Backup, Decrypt, and Restore to Neon Staging	2026-12-01T18:41:50.0243163Z ----------------
+restore-test	Download Latest Encrypted Backup, Decrypt, and Restore to Neon Staging	2026-12-01T18:41:50.0243678Z               8
+restore-test	Download Latest Encrypted Backup, Decrypt, and Restore to Neon Staging	2026-12-01T18:41:50.0244125Z (1 row)
+restore-test	Download Latest Encrypted Backup, Decrypt, and Restore to Neon Staging	2026-12-01T18:41:50.0244385Z 
+restore-test	Download Latest Encrypted Backup, Decrypt, and Restore to Neon Staging	2026-12-01T18:41:51.3490619Z  schemes_restored 
+restore-test	Download Latest Encrypted Backup, Decrypt, and Restore to Neon Staging	2026-12-01T18:41:51.3491678Z ------------------
+restore-test	Download Latest Encrypted Backup, Decrypt, and Restore to Neon Staging	2026-12-01T18:41:51.3492191Z                 1
+restore-test	Download Latest Encrypted Backup, Decrypt, and Restore to Neon Staging	2026-12-01T18:41:51.3492709Z (1 row)
+restore-test	Download Latest Encrypted Backup, Decrypt, and Restore to Neon Staging	2026-12-01T18:41:51.3492996Z 
+restore-test	Complete job	﻿2026-12-01T18:41:51.3617054Z Cleaning up orphan processes
