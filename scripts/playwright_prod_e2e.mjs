@@ -22,7 +22,7 @@ async function run() {
     const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
     const page = await context.newPage();
 
-    await page.goto(FRONTEND_URL, { waitUntil: "domcontentloaded", timeout: 45000 });
+    await page.goto(FRONTEND_URL, { waitUntil: "networkidle", timeout: 45000 });
     await page.waitForSelector("h1");
     const title = await page.title();
     log(`1. HOME TITLE: ${title}`);
@@ -46,14 +46,19 @@ async function run() {
     }
 
     // Back to Home and click "Try Demo Mode" (brand-new incognito user sandbox)
+    const apiUrls = [];
+    page.on("request", (req) => {
+      if (req.url().includes("/api/v1/")) apiUrls.push(req.url());
+    });
     await page.goto(FRONTEND_URL, { waitUntil: "domcontentloaded", timeout: 30000 });
     const demoBtn = page.getByRole("button", { name: /Try Demo Mode/i });
     await demoBtn.click();
     await page.waitForSelector('text=/Isolated synthetic sandbox session started/i', { timeout: 60000 });
-    log("5. SANDBOX DEMO SESSION IN INCOGNITO: PASS");
+    await page.waitForURL("**/applicant", { timeout: 15000 });
+    const directRenderCalls = apiUrls.filter((u) => u.includes("onrender.com"));
+    log(`5. SANDBOX DEMO + AUTO-REDIRECT + SAME-ORIGIN PROXY (directRenderCalls=${directRenderCalls.length}): ${directRenderCalls.length === 0 ? "PASS" : "FAIL"}`);
 
-    // Navigate to Applicant Portal -> Create Application -> Upload synthetic image -> Wait for OCR -> Evaluate
-    await page.goto(`${FRONTEND_URL}/applicant`, { waitUntil: "domcontentloaded", timeout: 30000 });
+    // Create Application -> Upload synthetic image -> Wait for OCR -> Inspect -> Evaluate -> PDF Report
     await page.waitForSelector('select#scheme-select option', { state: "attached", timeout: 30000 });
     await page.getByRole("button", { name: /New Application/i }).click();
     await page.waitForSelector('text=/Application created/i', { timeout: 25000 });
@@ -71,12 +76,20 @@ async function run() {
       await page.waitForSelector('text=/CLASSIFIED|EXTRACTED/', { timeout: 45000 });
       log("8. LIVE WORKER OCR COMPLETED IN UI: PASS");
 
+      await page.getByRole("button", { name: /Inspect & Edit/i }).first().click();
+      await page.waitForSelector('text=/Extracted Fields/i', { timeout: 15000 });
+
       await page.getByRole("button", { name: /Evaluate Eligibility/i }).click();
       await page.waitForSelector('text=/Explainable Eligibility Recommendation/i', { timeout: 20000 });
-      log("9. EXPLAINABLE ELIGIBILITY TABLE IN UI: PASS");
+      const dlPromise = page.waitForEvent("download", { timeout: 15000 });
+      await page.getByRole("button", { name: /Download PDF Report/i }).click();
+      const dl = await dlPromise;
+      log(`9. EXPLAINABLE ELIGIBILITY + AUTHENTICATED REPORT DOWNLOAD (${dl.suggestedFilename()}): PASS`);
     }
 
     await page.screenshot({ path: path.join(EVIDENCE_DIR, "02_applicant_portal_desktop.png"), fullPage: true });
+    await page.getByRole("button", { name: /Sign Out/i }).click();
+    await page.waitForSelector('text=/sign in or click Try Demo Mode/i', { timeout: 10000 });
     await context.close();
 
     // 2. Mobile 360px Responsive Check

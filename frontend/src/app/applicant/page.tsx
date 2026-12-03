@@ -47,6 +47,7 @@ interface JobStatusInfo {
   estimated_wait_seconds: number;
   retake_guidance: string | null;
   error_message: string | null;
+  quality_score?: number | null;
 }
 
 interface ExtractedField {
@@ -175,29 +176,63 @@ export default function ApplicantPortalPage() {
       .catch(() => {});
   }, [token, activeApp]);
 
-  // Poll QUEUED / PROCESSING documents live
-  useEffect(() => {
-    if (!token || documents.length === 0) return;
-    const pending = documents.filter((d) => ["QUEUED_OCR", "PROCESSING", "UPLOADED"].includes(d.status));
-    if (pending.length === 0) return;
+  // Poll QUEUED / PROCESSING documents sequentially (prevents overlapping polls during 0.1 vCPU OCR)
+  const pendingIdsKey = documents
+    .filter((d) => ["QUEUED_OCR", "PROCESSING", "UPLOADED"].includes(d.status))
+    .map((d) => d.id)
+    .join(",");
 
-    const id = setInterval(async () => {
+  useEffect(() => {
+    if (!token || !pendingIdsKey) return;
+    const ids = pendingIdsKey.split(",");
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout>;
+
+    async function pollOnce() {
       const updates: Record<string, JobStatusInfo> = {};
-      for (const doc of pending) {
+      let anyTerminal = false;
+      for (const docId of ids) {
+        if (cancelled) return;
         try {
-          updates[doc.id] = await apiFetch<JobStatusInfo>(`/documents/${doc.id}/job-status`, {}, token);
+          const info = await apiFetch<JobStatusInfo>(`/documents/${docId}/job-status`, {}, token);
+          updates[docId] = info;
+          if (info.job_status === "DONE" || info.job_status === "FAILED" || !["QUEUED_OCR", "PROCESSING", "UPLOADED"].includes(info.document_status)) {
+            anyTerminal = true;
+          }
         } catch {
-          // ignore
+          // ignore transient poll failure
         }
       }
-      setJobMap((prev) => ({ ...prev, ...updates }));
-      if (activeApp) {
-        const refreshed = await apiFetch<DocumentItem[]>(`/applications/${activeApp.id}/documents`, {}, token).catch(() => null);
-        if (refreshed) setDocuments(refreshed);
+      if (cancelled) return;
+      if (Object.keys(updates).length > 0) {
+        setJobMap((prev) => ({ ...prev, ...updates }));
+        setDocuments((prev) =>
+          prev.map((d) => {
+            const u = updates[d.id];
+            if (!u) return d;
+            return {
+              ...d,
+              status: u.document_status || d.status,
+              quality_score: u.quality_score ?? d.quality_score,
+            };
+          })
+        );
       }
-    }, 2500);
-    return () => clearInterval(id);
-  }, [token, documents, activeApp]);
+      if (anyTerminal && activeApp) {
+        const refreshed = await apiFetch<DocumentItem[]>(`/applications/${activeApp.id}/documents`, {}, token).catch(() => null);
+        if (!cancelled && refreshed) setDocuments(refreshed);
+      }
+      if (!cancelled) {
+        timer = setTimeout(pollOnce, 2500);
+      }
+    }
+
+    timer = setTimeout(pollOnce, 1800);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [token, pendingIdsKey, activeApp]);
 
   async function createApplication() {
     if (!selectedScheme || !token) return;

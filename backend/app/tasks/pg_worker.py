@@ -95,17 +95,12 @@ async def enqueue_document_ocr_job(db, document_id: UUID) -> Job:
 
 
 def _extract_qr_payload(image: np.ndarray) -> str | None:
-    """Detect and decode QR code if present on a document across grayscale/Otsu/scaled variants."""
+    """Detect and decode QR code across direct views and localized square QR contours."""
     try:
         detector = cv2.QRCodeDetector()
-        candidates: list[np.ndarray] = [image]
         gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY) if len(image.shape) == 3 else image
-        candidates.append(gray)
         _, otsu = cv2.threshold(gray, 0, 255, cv2.THRESH_BINARY | cv2.THRESH_OTSU)
-        candidates.append(otsu)
-        if gray.shape[1] < 1200:
-            candidates.append(cv2.resize(gray, None, fx=2.0, fy=2.0, interpolation=cv2.INTER_NEAREST))
-        for cand in candidates:
+        for cand in (image, gray, otsu):
             data, _, _ = detector.detectAndDecode(cand)
             if data and data.strip():
                 return data.strip()
@@ -114,6 +109,26 @@ def _extract_qr_payload(image: np.ndarray) -> str | None:
                 for item in decoded_info:
                     if item and item.strip():
                         return item.strip()
+
+        # Localize dark square QR regions on full-page documents
+        _, inv = cv2.threshold(gray, 0, 255, cv2.THRESH_BINARY_INV | cv2.THRESH_OTSU)
+        kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (15, 15))
+        closed = cv2.morphologyEx(inv, cv2.MORPH_CLOSE, kernel)
+        contours, _ = cv2.findContours(closed, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        h_img, w_img = gray.shape[:2]
+        for cnt in sorted(contours, key=cv2.contourArea, reverse=True)[:5]:
+            x, y, w, h = cv2.boundingRect(cnt)
+            if w < 60 or h < 60 or not (0.7 <= w / float(h) <= 1.35):
+                continue
+            pad = max(12, int(max(w, h) * 0.08))
+            roi = gray[max(0, y - pad):min(h_img, y + h + pad), max(0, x - pad):min(w_img, x + w + pad)]
+            for scale in (1.0, 1.5, 2.0):
+                rc = roi if scale == 1.0 else cv2.resize(roi, None, fx=scale, fy=scale, interpolation=cv2.INTER_CUBIC)
+                _, rc_bin = cv2.threshold(rc, 0, 255, cv2.THRESH_BINARY | cv2.THRESH_OTSU)
+                for variant in (rc, rc_bin):
+                    data, _, _ = detector.detectAndDecode(variant)
+                    if data and data.strip():
+                        return data.strip()
         return None
     except Exception:
         return None

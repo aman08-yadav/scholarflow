@@ -111,7 +111,9 @@ class ImagePreprocessor:
             gray = cv2.resize(gray, (int(w * scale), int(h * scale)), interpolation=cv2.INTER_CUBIC)
 
         if denoise:
-            gray = cv2.medianBlur(gray, 3)
+            # Skip median blur on sharp digital scans/screenshots so thin 1px strokes remain intact
+            if cv2.Laplacian(gray, cv2.CV_64F).var() < 200:
+                gray = cv2.medianBlur(gray, 3)
 
         if deskew:
             gray = ImagePreprocessor._deskew(gray)

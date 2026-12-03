@@ -172,10 +172,11 @@ def test_marksheet_percentage_variants_and_qr_detection():
     assert pct is not None and pct.value == "82.5"
 
     img = Image.new("RGB", (900, 900), "white")
-    qr_img = qrcode.make("SFQR1.sample.sig").resize((350, 350)).convert("RGB")
+    long_tok = "SFQR1." + ("eyJuYW1lIjoiS2F2aXRhIFZlcm1hIn0." * 3) + "sig123"
+    qr_img = qrcode.make(long_tok).resize((350, 350)).convert("RGB")
     img.paste(qr_img, (250, 300))
     nparr = cv2.cvtColor(np.array(img), cv2.COLOR_RGB2BGR)
-    assert _extract_qr_payload(nparr) == "SFQR1.sample.sig"
+    assert _extract_qr_payload(nparr) == long_tok
 
     small = np.full((300, 600, 3), 255, dtype=np.uint8)
     small[100:120, 100:200] = 0
