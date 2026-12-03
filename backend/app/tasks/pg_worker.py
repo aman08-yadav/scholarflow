@@ -53,14 +53,18 @@ Image.MAX_IMAGE_PIXELS = 25_000_000
 _WORKER_ID = f"{socket.gethostname()}-{os.getpid()}"
 _EXECUTOR = concurrent.futures.ThreadPoolExecutor(max_workers=1, thread_name_prefix="ocr-worker")
 _STOP_EVENT = asyncio.Event()
+_SYNC_ENGINE = None
+_SYNC_SESSION_FACTORY = None
 
 
 def _get_sync_session():
-    settings = get_settings()
-    sync_url = (settings.database_url_sync or settings.database_url).replace("+asyncpg", "").replace("ssl=require", "sslmode=require")
-    engine = create_engine(sync_url, pool_pre_ping=True, pool_size=4, max_overflow=2)
-    Session = sessionmaker(bind=engine, expire_on_commit=False)
-    return Session()
+    global _SYNC_ENGINE, _SYNC_SESSION_FACTORY
+    if _SYNC_SESSION_FACTORY is None:
+        settings = get_settings()
+        sync_url = (settings.database_url_sync or settings.database_url).replace("+asyncpg", "").replace("ssl=require", "sslmode=require")
+        _SYNC_ENGINE = create_engine(sync_url, pool_pre_ping=True, pool_size=2, max_overflow=2, pool_recycle=300)
+        _SYNC_SESSION_FACTORY = sessionmaker(bind=_SYNC_ENGINE, expire_on_commit=False)
+    return _SYNC_SESSION_FACTORY()
 
 
 async def enqueue_document_ocr_job(db, document_id: UUID) -> Job:
@@ -91,11 +95,26 @@ async def enqueue_document_ocr_job(db, document_id: UUID) -> Job:
 
 
 def _extract_qr_payload(image: np.ndarray) -> str | None:
-    """Detect and decode QR code if present on a document."""
+    """Detect and decode QR code if present on a document across grayscale/Otsu/scaled variants."""
     try:
         detector = cv2.QRCodeDetector()
-        data, _, _ = detector.detectAndDecode(image)
-        return data.strip() if data else None
+        candidates: list[np.ndarray] = [image]
+        gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY) if len(image.shape) == 3 else image
+        candidates.append(gray)
+        _, otsu = cv2.threshold(gray, 0, 255, cv2.THRESH_BINARY | cv2.THRESH_OTSU)
+        candidates.append(otsu)
+        if gray.shape[1] < 1200:
+            candidates.append(cv2.resize(gray, None, fx=2.0, fy=2.0, interpolation=cv2.INTER_NEAREST))
+        for cand in candidates:
+            data, _, _ = detector.detectAndDecode(cand)
+            if data and data.strip():
+                return data.strip()
+            ok, decoded_info, _, _ = detector.detectAndDecodeMulti(cand)
+            if ok and decoded_info:
+                for item in decoded_info:
+                    if item and item.strip():
+                        return item.strip()
+        return None
     except Exception:
         return None
 
@@ -151,6 +170,11 @@ def _run_ocr_sync(document_id_str: str) -> dict:
                         continue
                     buf = io.BytesIO()
                     imgs[0].save(buf, format="PNG")
+                    if page_idx == 1 and not qr_detected:
+                        page_np = cv2.cvtColor(np.array(imgs[0]), cv2.COLOR_RGB2BGR)
+                        qr_detected = _extract_qr_payload(page_np)
+                        if qr_detected:
+                            doc.metadata_json = {**(doc.metadata_json or {}), "qr_payload": qr_detected}
                     res = loop.run_until_complete(provider.extract_text(buf.getvalue(), languages))
                     if res.pages:
                         p = res.pages[0]
@@ -379,6 +403,19 @@ def _finish_job_sync(job_id_str: str, success: bool, attempts: int, max_attempts
                 ),
                 {"jid": UUID(job_id_str), "st": status_val, "run_after": run_after, "err": (error or "")[:1000]},
             )
+            if status_val == "FAILED":
+                db.execute(
+                    text(
+                        """
+                        UPDATE documents
+                        SET status = 'FAILED'::document_status
+                        WHERE id = (
+                            SELECT (payload_json->>'document_id')::uuid FROM jobs WHERE id = :jid
+                        )
+                        """
+                    ),
+                    {"jid": UUID(job_id_str)},
+                )
         db.commit()
     finally:
         db.close()

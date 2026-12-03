@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, Play, Plus, ShieldCheck } from "lucide-react";
+import { ArrowLeft, LogOut, Play, Plus, ShieldCheck } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 
 interface AnalyticsData {
@@ -133,11 +133,26 @@ export default function AdminConsolePage() {
 
   return (
     <div className="mx-auto max-w-6xl space-y-6 px-4 py-8">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <Link href="/" className="inline-flex items-center gap-1.5 text-sm font-medium text-blue-700 hover:underline">
           <ArrowLeft className="h-4 w-4" /> Back to Home
         </Link>
-        <h1 className="text-xl font-bold text-slate-900">Admin Console</h1>
+        <div className="flex items-center gap-3">
+          <h1 className="text-xl font-bold text-slate-900">Admin Console</h1>
+          {token && (
+            <button
+              type="button"
+              onClick={() => {
+                localStorage.removeItem("sf_token");
+                setToken("");
+                setAnalytics(null);
+              }}
+              className="inline-flex items-center gap-1 rounded border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+            >
+              <LogOut className="h-3.5 w-3.5" /> Sign Out
+            </button>
+          )}
+        </div>
       </div>
 
       {!token && (

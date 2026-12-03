@@ -1,14 +1,30 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { FileCheck2, ShieldCheck, Users, ClipboardList, Globe, LogIn, Sparkles, Info } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { FileCheck2, ShieldCheck, Users, ClipboardList, Globe, LogIn, Sparkles, Info, LogOut } from "lucide-react";
 import { DisclaimerBanner } from "@/components/DisclaimerBanner";
 import { TurnstileWidget } from "@/components/TurnstileWidget";
 import { apiFetch, AuthTokens } from "@/lib/api";
 import { Locale, TRANSLATIONS } from "@/lib/i18n";
 
+interface MeUser {
+  id: string;
+  email: string;
+  full_name: string;
+  role: "APPLICANT" | "REVIEWER" | "ADMIN" | "AUDITOR";
+}
+
+function rolePortalPath(role?: string): string {
+  if (role === "REVIEWER") return "/reviewer";
+  if (role === "ADMIN") return "/admin";
+  if (role === "AUDITOR") return "/audit";
+  return "/applicant";
+}
+
 export default function HomePage() {
+  const router = useRouter();
   const [locale, setLocale] = useState<Locale>("en");
   const t = TRANSLATIONS[locale];
 
@@ -18,11 +34,35 @@ export default function HomePage() {
   const [fullName, setFullName] = useState("");
   const [consent, setConsent] = useState(false);
   const [turnstileToken, setTurnstileToken] = useState("");
+  const [turnstileReset, setTurnstileReset] = useState(0);
+  const [currentUser, setCurrentUser] = useState<MeUser | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
   const handleTurnstile = useCallback((tok: string) => setTurnstileToken(tok), []);
+
+  useEffect(() => {
+    const saved = localStorage.getItem("sf_token");
+    if (!saved) return;
+    apiFetch<MeUser>("/auth/me", {}, saved)
+      .then(setCurrentUser)
+      .catch(() => localStorage.removeItem("sf_token"));
+  }, []);
+
+  function switchMode(nextMode: "login" | "register" | "forgot") {
+    setMode(nextMode);
+    setError(null);
+    setMessage(null);
+    setTurnstileReset((n) => n + 1);
+  }
+
+  function handleSignOut() {
+    localStorage.removeItem("sf_token");
+    setCurrentUser(null);
+    setMessage("Signed out.");
+    setError(null);
+  }
 
   async function handleAuth(e: React.FormEvent) {
     e.preventDefault();
@@ -36,7 +76,10 @@ export default function HomePage() {
           body: JSON.stringify({ email, password, turnstile_token: turnstileToken }),
         });
         localStorage.setItem("sf_token", tokens.access_token);
-        setMessage("Signed in! Open the Applicant Portal (or your assigned staff portal) below.");
+        const me = await apiFetch<MeUser>("/auth/me", {}, tokens.access_token).catch(() => null);
+        if (me) setCurrentUser(me);
+        setMessage("Signed in! Redirecting to your portal...");
+        setTimeout(() => router.push(rolePortalPath(me?.role)), 500);
       } else if (mode === "register") {
         await apiFetch("/auth/register", {
           method: "POST",
@@ -60,6 +103,7 @@ export default function HomePage() {
     } catch (err) {
       setError(err instanceof Error ? err.message : "Authentication failed");
     } finally {
+      setTurnstileReset((n) => n + 1);
       setLoading(false);
     }
   }
@@ -71,7 +115,8 @@ export default function HomePage() {
     try {
       const tokens = await apiFetch<AuthTokens>("/auth/demo-session", { method: "POST" });
       localStorage.setItem("sf_token", tokens.access_token);
-      setMessage("Isolated synthetic sandbox session started! Open the Applicant Portal to try ScholarFlow.");
+      setMessage("Isolated synthetic sandbox session started! Opening Applicant Portal...");
+      setTimeout(() => router.push("/applicant"), 700);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not start sandbox mode");
     } finally {
@@ -131,10 +176,26 @@ export default function HomePage() {
         <div className="grid gap-8 md:grid-cols-2">
           {/* Auth Card */}
           <section className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
+            {currentUser && (
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-blue-200 bg-blue-50 p-3 text-xs text-blue-900">
+                <div>
+                  Signed in as <strong>{currentUser.full_name}</strong> ({currentUser.role})
+                </div>
+                <div className="flex items-center gap-2">
+                  <Link href={rolePortalPath(currentUser.role)} className="rounded bg-blue-700 px-2.5 py-1 font-semibold text-white hover:bg-blue-800">
+                    Open Portal →
+                  </Link>
+                  <button type="button" onClick={handleSignOut} className="inline-flex items-center gap-1 rounded border border-blue-300 bg-white px-2.5 py-1 font-medium text-blue-800 hover:bg-blue-100">
+                    <LogOut className="h-3 w-3" /> Sign Out
+                  </button>
+                </div>
+              </div>
+            )}
+
             <div className="mb-4 flex flex-wrap gap-2 border-b border-slate-200 pb-3">
               <button
                 type="button"
-                onClick={() => setMode("login")}
+                onClick={() => switchMode("login")}
                 className={`rounded-md px-3 py-1.5 text-sm font-medium ${
                   mode === "login" ? "bg-blue-700 text-white" : "text-slate-600 hover:bg-slate-100"
                 }`}
@@ -143,7 +204,7 @@ export default function HomePage() {
               </button>
               <button
                 type="button"
-                onClick={() => setMode("register")}
+                onClick={() => switchMode("register")}
                 className={`rounded-md px-3 py-1.5 text-sm font-medium ${
                   mode === "register" ? "bg-blue-700 text-white" : "text-slate-600 hover:bg-slate-100"
                 }`}
@@ -152,7 +213,7 @@ export default function HomePage() {
               </button>
               <button
                 type="button"
-                onClick={() => setMode("forgot")}
+                onClick={() => switchMode("forgot")}
                 className={`rounded-md px-3 py-1.5 text-sm font-medium ${
                   mode === "forgot" ? "bg-blue-700 text-white" : "text-slate-600 hover:bg-slate-100"
                 }`}
@@ -221,7 +282,7 @@ export default function HomePage() {
                 </label>
               )}
 
-              <TurnstileWidget onVerify={handleTurnstile} />
+              <TurnstileWidget onVerify={handleTurnstile} resetSignal={turnstileReset} />
 
               {error && <p role="alert" className="rounded-md bg-red-50 p-2.5 text-sm text-red-700">{error}</p>}
               {message && <p role="status" className="rounded-md bg-emerald-50 p-2.5 text-sm text-emerald-700">{message}</p>}

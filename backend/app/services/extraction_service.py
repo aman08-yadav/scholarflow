@@ -136,8 +136,9 @@ class MarksheetExtractor(BaseFieldExtractor):
 
         # Percentage/CGPA
         pct = self._search_all(text, [
-            r"(?:percentage|percent)\s*[:\-]?\s*(\d+(?:\.\d+)?)\s*%?",
+            r"(?:percentage|percent|marks\s*%)\s*[:\-]?\s*(\d+(?:\.\d+)?)\s*%?",
             r"(?:cgpa|gpa|grade\s*point)\s*[:\-]?\s*(\d+(?:\.\d+)?)",
+            r"(?:aggregate|overall|score)\s*[:\-]?\s*(\d+(?:\.\d+)?)\s*%",
             r"(?:प्रतिशत)\s*[:\-]?\s*(\d+(?:\.\d+)?)",
         ], "percentage_cgpa", page_number)
         if pct:

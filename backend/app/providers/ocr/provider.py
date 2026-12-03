@@ -101,11 +101,14 @@ class ImagePreprocessor:
         else:
             gray = result
 
-        # Cap width at 1400px for fast OCR on 0.1 CPU free-tier hosts
+        # Keep width within 1100-1400px so small text reads sharply without blowing RAM on 0.1 CPU
         h, w = gray.shape[:2]
         if w > 1400:
             scale = 1400.0 / w
             gray = cv2.resize(gray, (1400, int(h * scale)), interpolation=cv2.INTER_AREA)
+        elif 0 < w < 1000:
+            scale = min(2.0, 1200.0 / w)
+            gray = cv2.resize(gray, (int(w * scale), int(h * scale)), interpolation=cv2.INTER_CUBIC)
 
         if denoise:
             gray = cv2.medianBlur(gray, 3)
@@ -114,9 +117,11 @@ class ImagePreprocessor:
             gray = ImagePreprocessor._deskew(gray)
 
         if binarize:
-            gray = cv2.adaptiveThreshold(
-                gray, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C, cv2.THRESH_BINARY, 15, 4
-            )
+            # Skip harsh adaptive thresholding on already crisp high-contrast documents
+            if gray.std() < 45:
+                gray = cv2.adaptiveThreshold(
+                    gray, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C, cv2.THRESH_BINARY, 15, 4
+                )
 
         return gray
 

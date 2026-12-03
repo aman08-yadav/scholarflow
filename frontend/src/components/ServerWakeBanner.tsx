@@ -3,7 +3,10 @@
 import { useEffect, useState } from "react";
 import { Loader2 } from "lucide-react";
 
-const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
+const API_BASE =
+  process.env.NEXT_PUBLIC_FORCE_DIRECT_API === "true"
+    ? (process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000").replace(/\/$/, "")
+    : "";
 
 export function ServerWakeBanner() {
   const [waking, setWaking] = useState(false);

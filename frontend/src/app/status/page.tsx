@@ -5,7 +5,10 @@ import Link from "next/link";
 import { ArrowLeft, RefreshCw } from "lucide-react";
 import { StatusChip } from "@/components/StatusChip";
 
-const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
+const API_BASE =
+  process.env.NEXT_PUBLIC_FORCE_DIRECT_API === "true"
+    ? (process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000").replace(/\/$/, "")
+    : "";
 
 export default function StatusPage() {
   const [data, setData] = useState<{ status: string; checks: Record<string, string> } | null>(null);

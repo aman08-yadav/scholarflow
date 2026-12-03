@@ -8,7 +8,9 @@ import {
   CheckSquare,
   Download,
   Eye,
+  LogOut,
   Play,
+  RefreshCw,
   RotateCcw,
   ShieldAlert,
   Trash2,
@@ -16,7 +18,7 @@ import {
 } from "lucide-react";
 import { DisclaimerBanner } from "@/components/DisclaimerBanner";
 import { StatusChip } from "@/components/StatusChip";
-import { apiFetch } from "@/lib/api";
+import { ApiError, apiFetch, downloadWithAuth } from "@/lib/api";
 
 interface Scheme {
   id: string;
@@ -102,8 +104,23 @@ export default function ApplicantPortalPage() {
   const [verifyOut, setVerifyOut] = useState<Record<string, unknown> | null>(null);
   const [evaluation, setEvaluation] = useState<Evaluation | null>(null);
   const [notifications, setNotifications] = useState<Array<{ id: string; subject: string; body: string }>>([]);
+  const [uploading, setUploading] = useState(false);
+  const [busyAction, setBusyAction] = useState<string | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  function signOut() {
+    localStorage.removeItem("sf_token");
+    setToken("");
+    setApplications([]);
+    setActiveApp(null);
+    setDocuments([]);
+    setInspectedDoc(null);
+    setChecks([]);
+    setEvaluation(null);
+    setVerifyOut(null);
+    setNotifications([]);
+  }
 
   useEffect(() => {
     const saved = localStorage.getItem("sf_token") || "";
@@ -123,7 +140,14 @@ export default function ApplicantPortalPage() {
         setApplications(apps);
         if (apps[0]) setActiveApp(apps[0]);
       })
-      .catch((e) => setError(e.message));
+      .catch((e) => {
+        if (e instanceof ApiError && e.status === 401) {
+          signOut();
+          setError("Session expired. Please sign in or start Try Demo Mode on the Home page.");
+        } else {
+          setError(e.message);
+        }
+      });
     apiFetch<Array<{ id: string; subject: string; body: string }>>("/support/notifications", {}, token)
       .then(setNotifications)
       .catch(() => {});
@@ -131,8 +155,23 @@ export default function ApplicantPortalPage() {
 
   useEffect(() => {
     if (!token || !activeApp) return;
+    setInspectedDoc(null);
+    setPreviewUrl(null);
+    setFields([]);
+    setVerifyOut(null);
+    setChecks([]);
+    setEvaluation(null);
+
     apiFetch<DocumentItem[]>(`/applications/${activeApp.id}/documents`, {}, token)
       .then(setDocuments)
+      .catch(() => {});
+    apiFetch<ConsistencyCheck[]>(`/applications/${activeApp.id}/checks`, {}, token)
+      .then(setChecks)
+      .catch(() => {});
+    apiFetch<Evaluation | null>(`/applications/${activeApp.id}/evaluation`, {}, token)
+      .then((ev) => {
+        if (ev) setEvaluation(ev);
+      })
       .catch(() => {});
   }, [token, activeApp]);
 
@@ -179,8 +218,10 @@ export default function ApplicantPortalPage() {
 
   async function handleUpload(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
+    e.target.value = "";
     if (!file || !activeApp || !token) return;
     setError(null);
+    setUploading(true);
     const formData = new FormData();
     formData.append("file", file);
     formData.append("application_id", activeApp.id);
@@ -191,6 +232,21 @@ export default function ApplicantPortalPage() {
       setStatusMsg(`Uploaded ${doc.original_filename} — queued for OCR.`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Upload failed");
+    } finally {
+      setUploading(false);
+    }
+  }
+
+  async function reprocessDocument(docId: string) {
+    if (!token || !activeApp) return;
+    setError(null);
+    try {
+      await apiFetch(`/documents/${docId}/reprocess`, { method: "POST" }, token);
+      const refreshed = await apiFetch<DocumentItem[]>(`/applications/${activeApp.id}/documents`, {}, token);
+      setDocuments(refreshed);
+      setStatusMsg("Document re-queued for OCR.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Reprocess failed");
     }
   }
 
@@ -242,24 +298,45 @@ export default function ApplicantPortalPage() {
 
   async function runConsistencyChecks() {
     if (!activeApp || !token) return;
+    setError(null);
+    setBusyAction("checks");
     try {
       const res = await apiFetch<ConsistencyCheck[]>(`/applications/${activeApp.id}/run-checks`, { method: "POST" }, token);
       setChecks(res);
       setStatusMsg(`Ran ${res.length} consistency checks.`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Consistency checks failed");
+    } finally {
+      setBusyAction(null);
     }
   }
 
   async function runEvaluation() {
     if (!activeApp || !token) return;
     setError(null);
+    setBusyAction("evaluate");
     try {
       const res = await apiFetch<Evaluation>(`/applications/${activeApp.id}/evaluate`, { method: "POST" }, token);
       setEvaluation(res);
       setStatusMsg("Explainable eligibility evaluation complete.");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Evaluation failed");
+    } finally {
+      setBusyAction(null);
+    }
+  }
+
+  async function downloadPdfReport() {
+    if (!activeApp || !token) return;
+    setError(null);
+    try {
+      await downloadWithAuth(
+        `/applications/${activeApp.id}/evaluation/report`,
+        `eligibility-report-${activeApp.id.slice(0, 8)}.pdf`,
+        token
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Report download failed");
     }
   }
 
@@ -316,15 +393,20 @@ export default function ApplicantPortalPage() {
     }
   }
 
-  const apiBase = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
-
   return (
     <div className="mx-auto max-w-6xl space-y-6 px-4 py-8">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <Link href="/" className="inline-flex items-center gap-1.5 text-sm font-medium text-blue-700 hover:underline">
           <ArrowLeft className="h-4 w-4" /> Back to Home
         </Link>
-        <h1 className="text-xl font-bold text-slate-900">Applicant Portal</h1>
+        <div className="flex items-center gap-3">
+          <h1 className="text-xl font-bold text-slate-900">Applicant Portal</h1>
+          {token && (
+            <button type="button" onClick={signOut} className="inline-flex items-center gap-1 rounded border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50">
+              <LogOut className="h-3.5 w-3.5" /> Sign Out
+            </button>
+          )}
+        </div>
       </div>
 
       <DisclaimerBanner />
@@ -391,8 +473,8 @@ export default function ApplicantPortalPage() {
             </div>
             <label className="inline-flex cursor-pointer items-center gap-2 rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800">
               <Upload className="h-4 w-4" aria-hidden="true" />
-              Upload PDF / Image
-              <input type="file" accept=".pdf,.png,.jpg,.jpeg,.webp" capture="environment" onChange={handleUpload} className="hidden" />
+              {uploading ? "Uploading..." : "Upload PDF / Image"}
+              <input type="file" disabled={uploading} accept=".pdf,.png,.jpg,.jpeg,.webp" capture="environment" onChange={handleUpload} className="hidden" />
             </label>
           </div>
 
@@ -439,6 +521,15 @@ export default function ApplicantPortalPage() {
                       >
                         Verify QR
                       </button>
+                      {(d.status === "FAILED" || j?.job_status === "FAILED") && (
+                        <button
+                          type="button"
+                          onClick={() => reprocessDocument(d.id)}
+                          className="inline-flex items-center gap-1 rounded border border-red-300 bg-red-50 px-2.5 py-1 text-xs font-medium text-red-800 hover:bg-red-100"
+                        >
+                          <RefreshCw className="h-3 w-3" /> Retry OCR
+                        </button>
+                      )}
                     </div>
                   </li>
                 );
@@ -449,17 +540,19 @@ export default function ApplicantPortalPage() {
           <div className="flex flex-wrap gap-3 pt-2">
             <button
               type="button"
+              disabled={busyAction !== null}
               onClick={runConsistencyChecks}
-              className="rounded-md border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-800 hover:bg-slate-50"
+              className="rounded-md border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-800 hover:bg-slate-50 disabled:opacity-50"
             >
-              Run Consistency Checks
+              {busyAction === "checks" ? "Running Checks..." : "Run Consistency Checks"}
             </button>
             <button
               type="button"
+              disabled={busyAction !== null}
               onClick={runEvaluation}
-              className="inline-flex items-center gap-2 rounded-md bg-indigo-700 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-800"
+              className="inline-flex items-center gap-2 rounded-md bg-indigo-700 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-800 disabled:opacity-50"
             >
-              <Play className="h-4 w-4" /> Evaluate Eligibility
+              <Play className="h-4 w-4" /> {busyAction === "evaluate" ? "Evaluating..." : "Evaluate Eligibility"}
             </button>
             <button
               type="button"
@@ -486,8 +579,16 @@ export default function ApplicantPortalPage() {
             <h3 className="text-sm font-semibold text-slate-900">Document Preview: {inspectedDoc.original_filename}</h3>
             {previewUrl ? (
               <div className="relative mt-3 overflow-hidden rounded-lg border border-slate-200 bg-slate-100">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={previewUrl} alt={`Preview of ${inspectedDoc.original_filename}`} className="max-h-[420px] w-full object-contain" />
+                {inspectedDoc.original_filename.toLowerCase().endsWith(".pdf") ? (
+                  <iframe
+                    src={previewUrl}
+                    title={`PDF preview of ${inspectedDoc.original_filename}`}
+                    className="h-[440px] w-full bg-white"
+                  />
+                ) : (
+                  /* eslint-disable-next-line @next/next/no-img-element */
+                  <img src={previewUrl} alt={`Preview of ${inspectedDoc.original_filename}`} className="max-h-[420px] w-full object-contain" />
+                )}
               </div>
             ) : (
               <p className="mt-3 text-xs text-slate-500">Loading signed preview...</p>
@@ -584,14 +685,13 @@ export default function ApplicantPortalPage() {
               <StatusChip status={evaluation.outcome} />
             </div>
             {activeApp && (
-              <a
-                href={`${apiBase}/api/v1/applications/${activeApp.id}/evaluation/report`}
-                target="_blank"
-                rel="noreferrer"
+              <button
+                type="button"
+                onClick={downloadPdfReport}
                 className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
               >
                 <Download className="h-3.5 w-3.5" /> Download PDF Report
-              </a>
+              </button>
             )}
           </div>
           <div className="overflow-x-auto">

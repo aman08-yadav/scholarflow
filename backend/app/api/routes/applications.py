@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Request, Response, status
-from sqlalchemy import select
+from sqlalchemy import delete, select
 
 from app.core.dependencies import CurrentUser, DbSession
 from app.models.application import Application, ApplicationStatus
@@ -21,11 +21,11 @@ from app.models.scholarship import (
     RuleSet,
     ScholarshipScheme,
 )
-from app.models.user import UserRole
+from app.models.user import User, UserRole
 from app.schemas.application import ApplicationCreate, ApplicationResponse, ConsistencyCheckResponse
 from app.schemas.document import DocumentResponse
 from app.schemas.scholarship import EvaluationResponse
-from app.services.consistency_service import ConsistencyCheckService
+from app.services.consistency_service import ConsistencyCheckService, DateValidator
 from app.services.db_audit_service import DbAuditService
 from app.services.pdf_report_service import PdfReportService
 from app.services.rules_engine import ScholarshipRulesEngine
@@ -147,6 +147,7 @@ async def run_consistency_checks(application_id: UUID, current_user: CurrentUser
     service = ConsistencyCheckService()
     results = service.run_all_checks(doc_payloads)
 
+    await db.execute(delete(ConsistencyCheck).where(ConsistencyCheck.application_id == app.id))
     saved: list[ConsistencyCheck] = []
     for r in results:
         row = ConsistencyCheck(
@@ -213,6 +214,20 @@ async def evaluate_application(application_id: UUID, request: Request, current_u
                 "verification_status": doc.status.value,
             }
 
+    if "age" not in extracted_fields_map and "date_of_birth" in extracted_fields_map:
+        dob_entry = extracted_fields_map["date_of_birth"]
+        parsed_dob = DateValidator.parse_date(str(dob_entry["value"] or ""))
+        if parsed_dob:
+            today = datetime.now(timezone.utc).date()
+            computed_age = today.year - parsed_dob.year - ((today.month, today.day) < (parsed_dob.month, parsed_dob.day))
+            if 0 < computed_age < 120:
+                extracted_fields_map["age"] = {
+                    "value": str(computed_age),
+                    "source_document": dob_entry["source_document"],
+                    "confidence": dob_entry["confidence"],
+                    "verification_status": dob_entry["verification_status"],
+                }
+
     engine = ScholarshipRulesEngine()
     eval_result = engine.evaluate(rule_set.rules_json, {"extracted_fields": extracted_fields_map}, doc_payloads)
 
@@ -277,6 +292,60 @@ async def evaluate_application(application_id: UUID, request: Request, current_u
     }
 
 
+@router.get("/{application_id}/checks", response_model=list[ConsistencyCheckResponse])
+async def get_consistency_checks(application_id: UUID, current_user: CurrentUser, db: DbSession):
+    """Fetch previously saved consistency checks for an application."""
+    app = (await db.execute(select(Application).where(Application.id == application_id))).scalar_one_or_none()
+    if not app:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Application not found")
+    _check_app_access(app, current_user)
+    checks = (
+        await db.execute(select(ConsistencyCheck).where(ConsistencyCheck.application_id == application_id))
+    ).scalars().all()
+    return list(checks)
+
+
+@router.get("/{application_id}/evaluation")
+async def get_latest_evaluation(application_id: UUID, current_user: CurrentUser, db: DbSession):
+    """Fetch latest saved explainable evaluation for an application."""
+    app = (await db.execute(select(Application).where(Application.id == application_id))).scalar_one_or_none()
+    if not app:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Application not found")
+    _check_app_access(app, current_user)
+    evaluation = (
+        await db.execute(
+            select(Evaluation).where(Evaluation.application_id == application_id).order_by(Evaluation.evaluated_at.desc()).limit(1)
+        )
+    ).scalar_one_or_none()
+    if not evaluation:
+        return None
+    rule_rows = (
+        await db.execute(select(EvaluationRuleResult).where(EvaluationRuleResult.evaluation_id == evaluation.id))
+    ).scalars().all()
+    return {
+        "id": evaluation.id,
+        "application_id": evaluation.application_id,
+        "rule_set_id": evaluation.rule_set_id,
+        "outcome": evaluation.outcome.value,
+        "summary_text": evaluation.summary_text,
+        "evaluated_at": evaluation.evaluated_at,
+        "rule_results": [
+            {
+                "rule_name": r.rule_name,
+                "rule_description": r.rule_description,
+                "threshold": r.threshold,
+                "applicant_value": r.applicant_value,
+                "source_document_id": r.source_document_id,
+                "field_confidence": r.field_confidence,
+                "verification_status": r.verification_status,
+                "result": r.result.value,
+                "reason": r.reason,
+            }
+            for r in rule_rows
+        ],
+    }
+
+
 @router.get("/{application_id}/evaluation/report")
 async def download_evaluation_report(application_id: UUID, current_user: CurrentUser, db: DbSession):
     """Download explainable eligibility evaluation PDF report."""
@@ -294,12 +363,13 @@ async def download_evaluation_report(application_id: UUID, current_user: Current
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No evaluation found for this application")
 
     scheme = (await db.execute(select(ScholarshipScheme).where(ScholarshipScheme.id == app.scholarship_scheme_id))).scalar_one_or_none()
+    applicant = (await db.execute(select(User).where(User.id == app.applicant_id))).scalar_one_or_none()
     rule_results = (
         await db.execute(select(EvaluationRuleResult).where(EvaluationRuleResult.evaluation_id == evaluation.id))
     ).scalars().all()
     report_bytes = PdfReportService.generate_pdf({
         "application_id": str(app.id),
-        "applicant_name": current_user.full_name,
+        "applicant_name": applicant.full_name if applicant else current_user.full_name,
         "scheme_name": scheme.name if scheme else "Scholarship Scheme",
         "outcome": evaluation.outcome.value,
         "summary": evaluation.summary_text or "",
