@@ -155,3 +155,29 @@ def test_audit_chain_tamper_detection():
     tampered_report = audit.verify_chain()
     assert tampered_report["valid"] is False
     assert len(tampered_report["errors"]) >= 1
+
+
+def test_marksheet_percentage_variants_and_qr_detection():
+    import cv2
+    import numpy as np
+    import qrcode
+    from PIL import Image
+
+    from app.providers.ocr.provider import ImagePreprocessor
+    from app.tasks.pg_worker import _extract_qr_payload
+
+    extractor = FieldExtractionService()
+    ext = extractor.extract("MARK SHEET\nStudent Name: Asha\nOverall: 82.5%\nResult: PASS", DocumentType.MARKSHEET)
+    pct = ext.get_field("percentage_cgpa")
+    assert pct is not None and pct.value == "82.5"
+
+    img = Image.new("RGB", (900, 900), "white")
+    qr_img = qrcode.make("SFQR1.sample.sig").resize((350, 350)).convert("RGB")
+    img.paste(qr_img, (250, 300))
+    nparr = cv2.cvtColor(np.array(img), cv2.COLOR_RGB2BGR)
+    assert _extract_qr_payload(nparr) == "SFQR1.sample.sig"
+
+    small = np.full((300, 600, 3), 255, dtype=np.uint8)
+    small[100:120, 100:200] = 0
+    prep = ImagePreprocessor.preprocess(small)
+    assert prep.shape[1] >= 1200
