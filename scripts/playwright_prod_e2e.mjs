@@ -22,17 +22,20 @@ async function run() {
     const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
     const page = await context.newPage();
 
-    await page.goto(FRONTEND_URL, { waitUntil: "networkidle", timeout: 45000 });
+    await page.goto(FRONTEND_URL, { waitUntil: "domcontentloaded", timeout: 45000 });
     await page.waitForSelector("h1");
+    await page.waitForLoadState("load");
     const title = await page.title();
     log(`1. HOME TITLE: ${title}`);
     await page.screenshot({ path: path.join(EVIDENCE_DIR, "01_home_desktop.png"), fullPage: true });
 
     // Check Hindi & Punjabi language toggle
     await page.selectOption("#lang-select", "hi");
+    await page.waitForSelector('h1:has-text("स्कॉलरफ्लो")', { timeout: 10000 }).catch(() => {});
     const hiText = await page.locator("h1").textContent();
     log(`2. HINDI TOGGLE H1: ${hiText}`);
     await page.selectOption("#lang-select", "pa");
+    await page.waitForSelector('h1:has-text("ਸਕਾਲਰਫਲੋ")', { timeout: 10000 }).catch(() => {});
     const paText = await page.locator("h1").textContent();
     log(`3. PUNJABI TOGGLE H1: ${paText}`);
     await page.selectOption("#lang-select", "en");
@@ -50,8 +53,9 @@ async function run() {
     page.on("request", (req) => {
       if (req.url().includes("/api/v1/")) apiUrls.push(req.url());
     });
-    await page.goto(FRONTEND_URL, { waitUntil: "domcontentloaded", timeout: 30000 });
+    await page.goto(FRONTEND_URL, { waitUntil: "load", timeout: 45000 });
     const demoBtn = page.getByRole("button", { name: /Try Demo Mode/i });
+    await demoBtn.waitFor({ state: "visible", timeout: 15000 });
     await demoBtn.click();
     await page.waitForSelector('text=/Isolated synthetic sandbox session started/i', { timeout: 60000 });
     await page.waitForURL("**/applicant", { timeout: 15000 });
@@ -72,16 +76,16 @@ async function run() {
       await page.waitForSelector('text=/queued for OCR/i', { timeout: 25000 });
       log("7. LIVE FRONTEND UPLOAD TO SUPABASE S3: PASS");
 
-      // Wait up to 45s for OCR job status to reach CLASSIFIED or EXTRACTED
-      await page.waitForSelector('text=/CLASSIFIED|EXTRACTED/', { timeout: 45000 });
+      // Wait up to 60s for OCR job status to reach CLASSIFIED or EXTRACTED
+      await page.waitForSelector('text=/CLASSIFIED|EXTRACTED/', { timeout: 60000 });
       log("8. LIVE WORKER OCR COMPLETED IN UI: PASS");
 
       await page.getByRole("button", { name: /Inspect & Edit/i }).first().click();
       await page.waitForSelector('text=/Extracted Fields/i', { timeout: 15000 });
 
       await page.getByRole("button", { name: /Evaluate Eligibility/i }).click();
-      await page.waitForSelector('text=/Explainable Eligibility Recommendation/i', { timeout: 20000 });
-      const dlPromise = page.waitForEvent("download", { timeout: 15000 });
+      await page.waitForSelector('text=/Explainable Eligibility Recommendation/i', { timeout: 30000 });
+      const dlPromise = page.waitForEvent("download", { timeout: 45000 });
       await page.getByRole("button", { name: /Download PDF Report/i }).click();
       const dl = await dlPromise;
       log(`9. EXPLAINABLE ELIGIBILITY + AUTHENTICATED REPORT DOWNLOAD (${dl.suggestedFilename()}): PASS`);

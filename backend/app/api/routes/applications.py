@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from datetime import datetime, timezone
 from uuid import UUID
 
@@ -367,7 +368,7 @@ async def download_evaluation_report(application_id: UUID, current_user: Current
     rule_results = (
         await db.execute(select(EvaluationRuleResult).where(EvaluationRuleResult.evaluation_id == evaluation.id))
     ).scalars().all()
-    report_bytes = PdfReportService.generate_pdf({
+    report_bytes = await asyncio.to_thread(PdfReportService.generate_pdf, {
         "application_id": str(app.id),
         "applicant_name": applicant.full_name if applicant else current_user.full_name,
         "scheme_name": scheme.name if scheme else "Scholarship Scheme",

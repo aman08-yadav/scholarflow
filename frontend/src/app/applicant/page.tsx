@@ -364,6 +364,7 @@ export default function ApplicantPortalPage() {
   async function downloadPdfReport() {
     if (!activeApp || !token) return;
     setError(null);
+    setBusyAction("report");
     try {
       await downloadWithAuth(
         `/applications/${activeApp.id}/evaluation/report`,
@@ -372,6 +373,8 @@ export default function ApplicantPortalPage() {
       );
     } catch (err) {
       setError(err instanceof Error ? err.message : "Report download failed");
+    } finally {
+      setBusyAction(null);
     }
   }
 
@@ -722,10 +725,11 @@ export default function ApplicantPortalPage() {
             {activeApp && (
               <button
                 type="button"
+                disabled={busyAction !== null}
                 onClick={downloadPdfReport}
-                className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
               >
-                <Download className="h-3.5 w-3.5" /> Download PDF Report
+                <Download className="h-3.5 w-3.5" /> {busyAction === "report" ? "Generating PDF..." : "Download PDF Report"}
               </button>
             )}
           </div>
